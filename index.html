@@ -441,7 +441,7 @@ function calc(){
 ["bp","bv","rpc","tg","acc","br","fac","corp","tax","brk"].forEach(function(i){$(i).addEventListener("input",calc)});
 $("lk").addEventListener("click",lookup);
 $("q").addEventListener("keydown",function(e){if(e.key==="Enter")lookup()});
-var CLIENT_ID=""; // optional: paste your EVE app Client ID here so visitors don't need to
+var CLIENT_ID="75faef5d7cd2441a98e85e93ba3a3ad4"; // public app ID, safe to share
 var SCOPES="esi-skills.read_skills.v1 esi-characters.read_standings.v1 esi-wallet.read_character_wallet.v1";
 var REDIR=location.origin+location.pathname;
 var me=null,walBal=null;
