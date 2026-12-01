@@ -39,6 +39,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 td.n{cursor:copy}
 .good{color:var(--good);font-weight:600}.warn{color:var(--bad);font-size:12px}
 .err{color:var(--bad)}
+.don{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .legal{color:var(--mute);font-size:12px;margin:18px 0 8px}
 .legal p{margin:6px 0}
 </style>
@@ -121,6 +122,11 @@ td.n{cursor:copy}
 <div id="lks" class="hint"></div>
 <div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
 <div class="hint">Shows the cheapest sell order and the highest buy order at each major hub’s main station, plus the 7-day average sale price. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
+</div>
+<div class="panel">
+<h2>Support the tool</h2>
+<div class="don"><button id="don" type="button">Copy character name: Arris Orti</button><span id="donm" class="hint"></span></div>
+<div class="hint">Completely optional. If you find this useful, you can send ISK in game to <b>Arris Orti</b> to help cover the costs of running it. Every feature works the same whether you donate or not.</div>
 </div>
 <footer class="legal">
 <p><b>Privacy:</b> This site has no server and collects nothing. Market data comes straight from EVE’s public ESI. If you log in, your skills, standings and wallet are read by your own browser and shown only to you. Your skill levels and standings are saved in your browser only (Log out clears them). Your login token and wallet balance are never saved.</p>
@@ -536,6 +542,12 @@ function initChar(){
 $("login").addEventListener("click",login);
 $("logout").addEventListener("click",logout);
 ["src","dst","mode"].forEach(function(i){$(i).addEventListener("change",applyHub)});
+$("don").addEventListener("click",function(){
+  var n="Arris Orti",m=$("donm");
+  function ok(){m.textContent="Copied. Paste it into the in-game Send ISK window.";}
+  function fail(){var t=document.createElement("textarea");t.value=n;document.body.appendChild(t);t.select();try{document.execCommand("copy");ok()}catch(e){m.textContent="Couldn’t copy. The name is Arris Orti."}document.body.removeChild(t)}
+  if(navigator.clipboard&&navigator.clipboard.writeText)navigator.clipboard.writeText(n).then(ok,fail);else fail();
+});
 $("go").addEventListener("click",scan);
 sync();
 initChar();
