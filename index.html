@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>EVE Hauler’s Ledger</title>
+<title>Hauler’s Ledger</title>
 <style>
 :root{--bg:#f3efe7;--panel:#fffdf8;--ink:#1b1712;--mute:#6f675a;--line:#ddd5c5;--acc:#b86a00;--good:#12733f;--bad:#b3261e}
 @media (prefers-color-scheme:dark){:root{--bg:#0a1018;--panel:#111b27;--ink:#e7e2d6;--mute:#8c98a8;--line:#24313f;--acc:#f0a63a;--good:#5fd68f;--bad:#f1766d}}
@@ -39,12 +39,14 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 td.n{cursor:copy}
 .good{color:var(--good);font-weight:600}.warn{color:var(--bad);font-size:12px}
 .err{color:var(--bad)}
+.legal{color:var(--mute);font-size:12px;margin:18px 0 8px}
+.legal p{margin:6px 0}
 </style>
 </head>
 <body>
 <main>
-<h1>EVE Hauler’s Ledger</h1>
-<p class="sub">Scans live market data between two trade hubs and lists what’s worth hauling, the price to list it at, and your profit after taxes and fees.</p>
+<h1>Hauler’s Ledger</h1>
+<p class="sub">A free, unofficial market tool for EVE Online players. Scans live market data between two trade hubs and lists what’s worth hauling, the price to list it at, and your profit after taxes and fees.</p>
 
 <div class="panel" id="sso">
 <h2>Character login (optional)</h2>
@@ -120,6 +122,11 @@ td.n{cursor:copy}
 <div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
 <div class="hint">Shows the cheapest sell order and the highest buy order at each major hub’s main station, plus the 7-day average sale price. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
 </div>
+<footer class="legal">
+<p><b>Privacy:</b> This site has no server and collects nothing. Market data comes straight from EVE’s public ESI. If you log in, your skills, standings and wallet are read by your own browser and shown only to you. Your skill levels and standings are saved in your browser only (Log out clears them). Your login token and wallet balance are never saved.</p>
+<p>Unofficial fan tool, free to use, and not affiliated with or endorsed by CCP. Profit figures are estimates and don’t include hauling costs or risk.</p>
+<p>&copy; 2014 CCP hf. All rights reserved. "EVE", "EVE Online", "CCP", and all related logos and images are trademarks or registered trademarks of CCP hf.</p>
+</footer>
 </main>
 <script>
 (function(){
