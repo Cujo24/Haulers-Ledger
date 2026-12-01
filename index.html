@@ -1,0 +1,298 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>EVE Hauler’s Ledger</title>
+<style>
+:root{--bg:#f3efe7;--panel:#fffdf8;--ink:#1b1712;--mute:#6f675a;--line:#ddd5c5;--acc:#b86a00;--good:#12733f;--bad:#b3261e}
+@media (prefers-color-scheme:dark){:root{--bg:#0a1018;--panel:#111b27;--ink:#e7e2d6;--mute:#8c98a8;--line:#24313f;--acc:#f0a63a;--good:#5fd68f;--bad:#f1766d}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:18px}
+main{max-width:1040px;margin:0 auto}
+h1{font:600 26px/1.2 Georgia,"Times New Roman",serif;margin:4px 0 2px}
+.sub{color:var(--mute);margin:0 0 16px;max-width:62ch}
+.panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
+.grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(145px,1fr));gap:10px}
+label{display:block;font-size:12px;color:var(--mute);margin-bottom:3px}
+input,select{width:100%;background:var(--bg);color:var(--ink);border:1px solid var(--line);border-radius:6px;padding:8px;font:inherit}
+input:focus-visible,select:focus-visible,button:focus-visible{outline:2px solid var(--acc);outline-offset:1px}
+h2{font-size:14px;margin:0 0 10px}
+button{background:var(--acc);color:#12100b;border:0;border-radius:6px;padding:10px 20px;font:inherit;font-weight:700;cursor:pointer}
+button:disabled{opacity:.5;cursor:wait}
+#st{margin-left:12px;color:var(--mute)}
+.hint{font-size:12px;color:var(--mute);margin-top:8px}
+.wrap{overflow-x:auto}
+table{border-collapse:collapse;width:100%;min-width:860px;font-variant-numeric:tabular-nums}
+th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+th:first-child,td:first-child{text-align:left}
+th{font-size:12px;color:var(--mute);font-weight:600}
+td.n{cursor:copy}
+.good{color:var(--good);font-weight:600}.warn{color:var(--bad);font-size:12px}
+.err{color:var(--bad)}
+</style>
+</head>
+<body>
+<main>
+<h1>EVE Hauler’s Ledger</h1>
+<p class="sub">Scans live market data between two trade hubs and lists what’s worth hauling, the price to list it at, and your profit after taxes and fees.</p>
+
+<div class="panel">
+<h2>Route</h2>
+<div class="grid">
+<div><label>Mode</label><select id="mode"><option value="haul">Haul between hubs</option><option value="station">Station trading</option></select></div>
+<div><label id="srcl">Buy at</label><select id="src"></select></div>
+<div id="dstw"><label>Sell at</label><select id="dst"></select></div>
+<div id="cargow"><label>Cargo space (m³)</label><input id="cargo" type="number" value="60000"></div>
+<div><label>Wallet (ISK, 0 = no limit)</label><input id="wal" type="number" value="0"></div>
+<div><label>Undercut by (ISK)</label><input id="und" type="number" step="0.01" value="0.01"></div>
+<div><label>Sell within (days)</label><input id="days" type="number" value="3"></div>
+<div><label>Min margin %</label><input id="mm" type="number" value="10"></div>
+<div><label>Min profit per unit (ISK)</label><input id="mp" type="number" value="1000"></div>
+<div><label>Min sold per day</label><input id="mv" type="number" value="5"></div>
+<div id="rpw" hidden><label>Reprices per sell order</label><input id="rp" type="number" min="0" value="2"></div>
+</div>
+<h2 style="margin-top:14px">Your fees</h2>
+<div class="grid">
+<div><label>Accounting level</label><input id="acc" type="number" min="0" max="5" value="5"></div>
+<div><label>Broker Relations level</label><input id="br" type="number" min="0" max="5" value="5"></div>
+<div><label>Faction standing (0–10)</label><input id="fac" type="number" min="0" max="10" step="0.1" value="0"></div>
+<div><label>Corp standing (0–10)</label><input id="corp" type="number" min="0" max="10" step="0.1" value="0"></div>
+<div><label>Sales tax % (auto)</label><input id="tax" type="number" step="0.01"></div>
+<div><label>Broker fee % (auto)</label><input id="brk" type="number" step="0.01"></div>
+</div>
+<div style="margin-top:14px"><button id="go">Scan markets</button><span id="st"></span></div>
+<div class="hint">A scan downloads every sell order in the region, which can take up to a minute for The Forge. Results are kept for 5 minutes to match ESI’s cache, so rescans in that window are instant.</div>
+</div>
+
+<div class="panel" id="out" hidden>
+<div style="display:flex;justify-content:space-between;gap:10px;flex-wrap:wrap;align-items:end;margin-bottom:10px">
+<div><b id="sum"></b></div>
+<div style="display:flex;gap:10px;align-items:end"><div><label>Show</label><select id="lim"><option value="20">Top 20</option><option value="all">All</option></select></div><button id="copy" type="button">Copy list</button></div>
+<div><label>Sort by</label><select id="sort"><option value="total">Total profit</option><option value="perm3">Profit per m³</option><option value="margin">Margin %</option><option value="unit">Profit per unit</option><option value="vol">Daily volume</option></select></div>
+</div>
+<div class="wrap"><table><thead><tr><th>Item (click to copy)</th><th>Buy at</th><th>List at</th><th>Profit/unit</th><th>Margin</th><th>Sold/day</th><th>Units</th><th>Total profit</th><th>ISK per m³</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="hint">Buy price is the cheapest sell order at the source station. Units are capped by cargo, wallet, stock at that price, and what the destination sells in your chosen days. Sold/day is the 7-day average. Hauling costs and risk are not included. In station trading you place a buy order just above the top bid, then list just below the lowest ask, paying broker fee on both orders. Relist fees for repricing aren’t included, and a buy order can take time to fill.</div>
+</div>
+</main>
+<script>
+(function(){
+"use strict";
+var CDATE="2026-08-18"; // ESI compatibility date; change if ESI retires it
+var ROOTS=["https://esi.evetech.net","https://esi.evetech.net/latest"];
+var HUBS={
+ jita:{n:"Jita IV-4",r:10000002,s:60003760},
+ amarr:{n:"Amarr VIII",r:10000043,s:60008494},
+ dodixie:{n:"Dodixie IX-20",r:10000032,s:60011866},
+ rens:{n:"Rens VI-8",r:10000030,s:60004588},
+ hek:{n:"Hek VIII-12",r:10000042,s:60005686}
+};
+var $=function(i){return document.getElementById(i)};
+var ri=0,rootOK=false,cache={},results=[],shownList=[];
+function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
+function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
+function fmt(n){return n.toLocaleString(undefined,{maximumFractionDigits:2})}
+
+async function esi(path,params,body){
+  for(var a=0;a<6;a++){
+    var u=new URL(ROOTS[ri]+path);
+    Object.keys(params||{}).forEach(function(k){u.searchParams.set(k,params[k])});
+    u.searchParams.set("compatibility_date",CDATE);
+    var res;
+    try{res=await fetch(u,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined)}
+    catch(e){await sleep(1000*(a+1));continue}
+    if(res.status===429){await sleep((parseInt(res.headers.get("retry-after"),10)||5)*1000);continue}
+    if(res.status===404&&!rootOK&&ri===0){ri=1;continue}
+    if(res.status>=500){await sleep(1000*(a+1));continue}
+    if(!res.ok)throw new Error("ESI "+res.status+" on "+path);
+    rootOK=true;
+    return {data:await res.json(),pages:parseInt(res.headers.get("x-pages"),10)||0};
+  }
+  throw new Error("ESI did not respond for "+path);
+}
+
+async function loadRegion(region,stations,prog,both){
+  var key=region+":"+stations.join(",")+(both?":b":""),c=cache[key];
+  if(c&&Date.now()-c.t<300000)return c.res;
+  var ot=both?"all":"sell";
+  var maps={},bms={};stations.forEach(function(s){maps[s]=new Map();bms[s]=new Map()});
+  function add(arr){
+    for(var i=0;i<arr.length;i++){
+      var o=arr[i];
+      if(o.is_buy_order){
+        var bm=bms[o.location_id];if(!bm)continue;
+        var be=bm.get(o.type_id);
+        if(!be||o.price>be.p)bm.set(o.type_id,{p:o.price,q:o.volume_remain});
+        else if(o.price===be.p)be.q+=o.volume_remain;
+        continue;
+      }
+      var m=maps[o.location_id];if(!m)continue;
+      var e=m.get(o.type_id);
+      if(!e||o.price<e.p)m.set(o.type_id,{p:o.price,q:o.volume_remain});
+      else if(o.price===e.p)e.q+=o.volume_remain;
+    }
+  }
+  var p="/markets/"+region+"/orders";
+  var first=await esi(p,{order_type:ot,page:1});
+  add(first.data);
+  var pages=first.pages,done=1;
+  if(pages>1){
+    var next=2;
+    var worker=async function(){
+      while(next<=pages){
+        var pg=next++;
+        var r=await esi(p,{order_type:ot,page:pg});
+        add(r.data);done++;prog(done,pages);
+      }
+    };
+    await Promise.all([1,2,3,4,5,6].map(worker));
+  }else if(!pages){
+    for(var pg=2;pg<=600;pg++){
+      var r;try{r=await esi(p,{order_type:ot,page:pg})}catch(e){break}
+      if(!r.data.length)break;
+      add(r.data);prog(pg,0);
+    }
+  }
+  cache[key]={t:Date.now(),res:{sell:maps,buy:bms}};
+  return cache[key].res;
+}
+
+async function pool(items,n,fn){
+  var i=0;
+  await Promise.all(Array.from({length:n},async function(){
+    while(i<items.length){var it=items[i++];await fn(it)}
+  }));
+}
+
+async function scan(){
+  var src=HUBS[$("src").value],dst=HUBS[$("dst").value],st=$("st"),btn=$("go"),station=$("mode").value==="station";
+  if(station)dst=src;
+  if(src===dst&&!station){st.textContent="Pick two different hubs.";st.className="err";return}
+  btn.disabled=true;st.className="";
+  try{
+    var tax=num($("tax").value)/100,brk=num($("brk").value)/100,und=num($("und").value);
+    var cargo=num($("cargo").value),wal=num($("wal").value),mm=num($("mm").value),mp=num($("mp").value),mv=num($("mv").value),rp=num($("rp").value),days=num($("days").value)||1;
+    var srcMap,dstMap,buyMap;
+    var prog=function(name){return function(d,t){st.textContent=name+" orders "+d+(t?"/"+t:"")}};
+    if(station){
+      var ms=await loadRegion(src.r,[src.s],prog(src.n),true);
+      dstMap=ms.sell[src.s];buyMap=ms.buy[src.s];
+    }else if(src.r===dst.r){
+      var m=await loadRegion(src.r,[src.s,dst.s],prog("Downloading"));
+      srcMap=m.sell[src.s];dstMap=m.sell[dst.s];
+    }else{
+      srcMap=(await loadRegion(src.r,[src.s],prog(src.n))).sell[src.s];
+      dstMap=(await loadRegion(dst.r,[dst.s],prog(dst.n))).sell[dst.s];
+    }
+    st.textContent="Comparing prices…";
+    var c=[];
+    if(station){
+      dstMap.forEach(function(s,id){
+        var b=buyMap.get(id);if(!b)return;
+        var bp=b.p+und,list=Math.max(s.p-und,0.01);
+        if(bp>=list)return;
+        var cost=bp*(1+brk),profit=list*(1-tax-brk)-cost-rp*brk*list,margin=profit/cost*100;
+        if(profit<mp||margin<mm)return;
+        c.push({id:id,buy:bp,cost:cost,avail:Infinity,list:list,profit:profit,margin:margin});
+      });
+    }else srcMap.forEach(function(s,id){
+      var d=dstMap.get(id);if(!d)return;
+      var list=Math.max(d.p-und,0.01),profit=list*(1-tax-brk)-s.p,margin=profit/s.p*100;
+      if(profit<mp||margin<mm)return;
+      c.push({id:id,buy:s.p,cost:s.p,avail:s.q,list:list,profit:profit,margin:margin});
+    });
+    var byM=c.slice().sort(function(a,b){return b.margin-a.margin}).slice(0,30);
+    var byP=c.slice().sort(function(a,b){return b.profit-a.profit}).slice(0,30);
+    var set=new Set(byM.concat(byP)),pl=Array.from(set);
+    if(!pl.length){results=[];render();st.textContent="No trades match your filters.";btn.disabled=false;return}
+    st.textContent="Checking sales history for "+pl.length+" items…";
+    var names={};
+    try{
+      var nr=await esi("/universe/names",{},pl.map(function(x){return x.id}));
+      nr.data.forEach(function(x){names[x.id]=x.name});
+    }catch(e){}
+    var n=0;
+    await pool(pl,4,async function(x){
+      try{
+        x.m3=0;
+        if(!station){
+          var t=await esi("/universe/types/"+x.id,{});
+          x.m3=t.data.packaged_volume||t.data.volume||0;
+        }
+        var h=await esi("/markets/"+dst.r+"/history",{type_id:x.id});
+        var last=h.data.slice(-7);
+        x.vol=last.length?last.reduce(function(a,b){return a+b.volume},0)/last.length:0;
+        x.avg=last.length?last.reduce(function(a,b){return a+b.average},0)/last.length:0;
+      }catch(e){x.vol=0;x.m3=x.m3||0;x.avg=0}
+      n++;st.textContent="Checking sales history "+n+"/"+pl.length;
+    });
+    results=[];
+    pl.forEach(function(x){
+      if(!x.vol||x.vol<mv)return;
+      var u=Math.floor(x.vol*days);
+      if(!station&&cargo>0&&x.m3>0)u=Math.min(u,Math.floor(cargo/x.m3));
+      if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
+      u=Math.min(u,x.avail);
+      if(u<1)return;
+      results.push({name:names[x.id]||("Type "+x.id),buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:x.avg>0&&x.list>x.avg*1.3});
+    });
+    render();
+    st.textContent="Done.";
+  }catch(e){
+    st.className="err";st.textContent=e.message+". Check your connection or try again shortly.";
+  }
+  btn.disabled=false;
+}
+
+function render(){
+  var k=$("sort").value;
+  results.sort(function(a,b){return b[k]-a[k]});
+  var tb=$("rows");tb.innerHTML="";
+  var shown=$("lim").value==="20"?results.slice(0,20):results;
+  shownList=shown;
+  shown.forEach(function(r,ix){
+    var tr=document.createElement("tr");
+    var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",r.spike?"Price spike?":""];
+    cells.forEach(function(v,i){
+      var td=document.createElement("td");td.textContent=v;
+      if(i===0){td.className="n";td.title="Copy name";td.addEventListener("click",function(){if(navigator.clipboard)navigator.clipboard.writeText(r.name)})}
+      if(i===3||i===7)td.className="good";
+      if(i===9)td.className="warn";
+      tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  var tot=shown.reduce(function(a,r){return a+r.total},0);
+  $("sum").textContent=shown.length+" trades shown, "+fmt(Math.round(tot))+" ISK total profit";
+  $("out").hidden=false;
+}
+
+function sync(){
+  $("tax").value=(7.5*(1-0.11*num($("acc").value))).toFixed(2);
+  $("brk").value=Math.max(3-0.3*num($("br").value)-0.03*num($("fac").value)-0.02*num($("corp").value),0).toFixed(2);
+}
+["src","dst"].forEach(function(id){
+  Object.keys(HUBS).forEach(function(k){var o=document.createElement("option");o.value=k;o.textContent=HUBS[k].n;$(id).appendChild(o)});
+});
+$("src").value="jita";$("dst").value="amarr";
+["acc","br","fac","corp"].forEach(function(i){$(i).addEventListener("input",sync)});
+$("sort").addEventListener("change",render);
+$("mode").addEventListener("change",function(){
+  var s=$("mode").value==="station";
+  $("dstw").hidden=s;$("cargow").hidden=s;$("rpw").hidden=!s;
+  $("srcl").textContent=s?"Trade at":"Buy at";
+});
+$("lim").addEventListener("change",render);
+$("copy").addEventListener("click",function(){
+  var t=shownList.map(function(r,i){
+    return (i+1)+". "+r.name+" - buy "+fmt(r.units)+" @ "+fmt(r.buy)+", list @ "+fmt(r.list)+" (profit "+fmt(Math.round(r.total))+" ISK)";
+  }).join("\n");
+  if(navigator.clipboard)navigator.clipboard.writeText(t);
+  var b=$("copy");b.textContent="Copied";setTimeout(function(){b.textContent="Copy list"},1500);
+});
+$("go").addEventListener("click",scan);
+sync();
+})();
+</script>
+</body>
+</html>
