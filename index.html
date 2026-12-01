@@ -46,6 +46,21 @@ td.n{cursor:copy}
 <h1>EVE Hauler’s Ledger</h1>
 <p class="sub">Scans live market data between two trade hubs and lists what’s worth hauling, the price to list it at, and your profit after taxes and fees.</p>
 
+<div class="panel" id="sso">
+<h2>Character login (optional)</h2>
+<div id="ssoin">
+<div id="cidw" style="max-width:440px;margin-bottom:10px"><label>EVE app Client ID (from developers.eveonline.com)</label><input id="cid" type="text" placeholder="paste your Client ID"></div>
+<button id="login" type="button">Log in with EVE Online</button>
+</div>
+<div id="ssoinfo" hidden>
+<div><b id="chname"></b> <span id="chmeta" class="hint"></span></div>
+<div class="wrap" style="margin-top:8px"><table><thead><tr><th>Hub</th><th>Sales tax</th><th>Broker fee</th></tr></thead><tbody id="chfees"></tbody></table></div>
+<button id="logout" type="button" style="margin-top:10px">Log out</button>
+</div>
+<div id="ssomsg" class="hint"></div>
+<div class="hint">Read-only. Fills in your Accounting and Broker Relations levels, your standings and your wallet balance with each hub’s station owner and faction, then works out your sales tax and broker fee at each hub. Your login token is used once and never saved, and your wallet balance isn’t stored either. Security status is shown for reference only and doesn’t change market fees.</div>
+</div>
+
 <div class="panel">
 <h2>Route</h2>
 <div class="grid">
@@ -126,13 +141,16 @@ function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
 function fmt(n){return n.toLocaleString(undefined,{maximumFractionDigits:2})}
 
-async function esi(path,params,body){
+async function esi(path,params,body,tok){
   for(var a=0;a<6;a++){
     var u=new URL(ROOTS[ri]+path);
     Object.keys(params||{}).forEach(function(k){u.searchParams.set(k,params[k])});
     u.searchParams.set("compatibility_date",CDATE);
     var res;
-    try{res=await fetch(u,body?{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)}:undefined)}
+    var init={headers:{}};
+    if(body){init.method="POST";init.headers["Content-Type"]="application/json";init.body=JSON.stringify(body)}
+    if(tok)init.headers.Authorization="Bearer "+tok;
+    try{res=await fetch(u,init)}
     catch(e){await sleep(1000*(a+1));continue}
     if(res.status===429){await sleep((parseInt(res.headers.get("retry-after"),10)||5)*1000);continue}
     if(res.status===404&&!rootOK&&ri===0){ri=1;continue}
@@ -410,8 +428,110 @@ function calc(){
 ["bp","bv","rpc","tg","acc","br","fac","corp","tax","brk"].forEach(function(i){$(i).addEventListener("input",calc)});
 $("lk").addEventListener("click",lookup);
 $("q").addEventListener("keydown",function(e){if(e.key==="Enter")lookup()});
+var CLIENT_ID=""; // optional: paste your EVE app Client ID here so visitors don't need to
+var SCOPES="esi-skills.read_skills.v1 esi-characters.read_standings.v1 esi-wallet.read_character_wallet.v1";
+var REDIR=location.origin+location.pathname;
+var me=null,walBal=null;
+function b64u(buf){var b="";new Uint8Array(buf).forEach(function(x){b+=String.fromCharCode(x)});return btoa(b).replace(/\+/g,"-").replace(/\//g,"_").replace(/=+$/,"")}
+function smsg(t,bad){var m=$("ssomsg");m.textContent=t;m.className=bad?"hint err":"hint"}
+function effS(b,con,dip){return b===0?0:b+(10-b)*0.04*(b>0?con:dip)}
+function hubFee(c,k){var h=c.hubs[k];return Math.max(3-0.3*c.br-0.03*h.fac-0.02*h.corp,0)}
+async function login(){
+  var cid=(CLIENT_ID||$("cid").value).trim();
+  if(!cid){smsg("Paste your EVE app Client ID first.",true);return}
+  try{localStorage.setItem("eveCid",cid)}catch(e){}
+  var ver=b64u(crypto.getRandomValues(new Uint8Array(32)));
+  var st=b64u(crypto.getRandomValues(new Uint8Array(16)));
+  var ch=b64u(await crypto.subtle.digest("SHA-256",new TextEncoder().encode(ver)));
+  sessionStorage.setItem("pk",JSON.stringify({v:ver,s:st,c:cid}));
+  var u=new URL("https://login.eveonline.com/v2/oauth/authorize");
+  var q={response_type:"code",redirect_uri:REDIR,client_id:cid,scope:SCOPES,state:st,code_challenge:ch,code_challenge_method:"S256"};
+  Object.keys(q).forEach(function(k){u.searchParams.set(k,q[k])});
+  location.href=u.toString();
+}
+async function handleCb(){
+  var q=new URLSearchParams(location.search);
+  if(q.get("error")){history.replaceState(null,"",location.pathname);smsg("Login was cancelled or refused: "+q.get("error"),true);return}
+  var code=q.get("code");if(!code)return;
+  var pk={};try{pk=JSON.parse(sessionStorage.getItem("pk")||"{}")}catch(e){}
+  var state=q.get("state");
+  history.replaceState(null,"",location.pathname);
+  if(!pk.s||state!==pk.s){smsg("Login failed: the security check did not match. Please try again.",true);return}
+  smsg("Reading your character…");
+  try{
+    var res=await fetch("https://login.eveonline.com/v2/oauth/token",{method:"POST",headers:{"Content-Type":"application/x-www-form-urlencoded"},body:new URLSearchParams({grant_type:"authorization_code",code:code,client_id:pk.c,code_verifier:pk.v}).toString()});
+    var tk=await res.json();
+    if(!res.ok||!tk.access_token)throw new Error(tk.error_description||tk.error||("login server answered "+res.status));
+    var pl=JSON.parse(atob(tk.access_token.split(".")[1].replace(/-/g,"+").replace(/_/g,"/")));
+    var id=parseInt(String(pl.sub).split(":")[2],10);
+    await loadChar(tk.access_token,id);
+    if(walBal===null)smsg("Logged in. Skills and standings copied in, but the wallet could not be read. Add the wallet permission to your EVE app and log in again.",true);else smsg("Logged in. Your skills, standings and wallet were copied in.");
+  }catch(e){smsg("Login failed: "+e.message,true)}
+  sessionStorage.removeItem("pk");
+}
+async function loadChar(tok,id){
+  var sk=await esi("/characters/"+id+"/skills",{},null,tok);
+  var lv={};sk.data.skills.forEach(function(x){lv[x.skill_id]=x.active_skill_level});
+  var sd=await esi("/characters/"+id+"/standings",{},null,tok);
+  var sm={};sd.data.forEach(function(x){sm[x.from_id]=x.standing});
+  var pub=await esi("/characters/"+id,{});
+  var con=lv[3359]||0,dip=lv[3357]||0,hubs={};
+  await pool(Object.keys(HUBS),3,async function(k){
+    var stn=await esi("/universe/stations/"+HUBS[k].s,{});
+    var co=await esi("/corporations/"+stn.data.owner,{});
+    hubs[k]={fac:effS(sm[co.data.faction_id]||0,con,dip),corp:effS(sm[stn.data.owner]||0,con,dip)};
+  });
+  me={name:pub.data.name,sec:pub.data.security_status,acc:lv[16622]||0,br:lv[3446]||0,hubs:hubs};
+  try{localStorage.setItem("eveChar",JSON.stringify(me))}catch(e){}
+  walBal=null;
+  try{
+    var w=await esi("/characters/"+id+"/wallet",{},null,tok);
+    var bal=typeof w.data==="number"?w.data:(w.data&&w.data.balance);
+    if(typeof bal==="number")walBal=Math.floor(bal);
+  }catch(e){}
+  showChar();
+}
+function showChar(){
+  if(!me)return;
+  $("ssoin").hidden=true;$("ssoinfo").hidden=false;
+  $("chname").textContent=me.name;
+  $("chmeta").textContent="Accounting "+me.acc+", Broker Relations "+me.br+(typeof me.sec==="number"?", security status "+me.sec.toFixed(2):"")+(walBal!==null?", wallet "+fmt(walBal)+" ISK":"");
+  var tb=$("chfees");tb.innerHTML="";
+  var lab=["Hub","Sales tax","Broker fee"];
+  Object.keys(HUBS).forEach(function(k){
+    var tr=document.createElement("tr");
+    [HUBS[k].n,(7.5*(1-0.11*me.acc)).toFixed(2)+"%",hubFee(me,k).toFixed(2)+"%"].forEach(function(v,i){
+      var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",lab[i]);tr.appendChild(td);
+    });
+    tb.appendChild(tr);
+  });
+  $("acc").value=me.acc;$("br").value=me.br;
+  if(walBal!==null)$("wal").value=walBal;
+  applyHub();
+}
+function applyHub(){
+  if(!me)return;
+  var k=$("mode").value==="station"?$("src").value:$("dst").value,h=me.hubs[k];
+  if(h){$("fac").value=h.fac.toFixed(2);$("corp").value=h.corp.toFixed(2)}
+  sync();calc();
+}
+function logout(){
+  me=null;try{localStorage.removeItem("eveChar")}catch(e){}
+  $("ssoin").hidden=false;$("ssoinfo").hidden=true;
+  smsg("Logged out. The fee boxes keep their last values; change them if you like.");
+}
+function initChar(){
+  if(CLIENT_ID)$("cidw").hidden=true;
+  else{try{$("cid").value=localStorage.getItem("eveCid")||""}catch(e){}}
+  try{var sv=localStorage.getItem("eveChar");if(sv){me=JSON.parse(sv);showChar()}}catch(e){}
+  handleCb();
+}
+$("login").addEventListener("click",login);
+$("logout").addEventListener("click",logout);
+["src","dst","mode"].forEach(function(i){$(i).addEventListener("change",applyHub)});
 $("go").addEventListener("click",scan);
 sync();
+initChar();
 })();
 </script>
 </body>
