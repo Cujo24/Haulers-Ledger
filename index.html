@@ -39,6 +39,7 @@ th{font-size:12px;color:var(--mute);font-weight:600}
 td.n{cursor:copy}
 .good{color:var(--good);font-weight:600}.warn{color:var(--bad);font-size:12px}
 .err{color:var(--bad)}
+tr.jita td{border-bottom:2px solid var(--acc)}
 .don{display:flex;gap:12px;align-items:center;flex-wrap:wrap}
 .legal{color:var(--mute);font-size:12px;margin:18px 0 8px}
 .legal p{margin:6px 0}
@@ -58,7 +59,7 @@ td.n{cursor:copy}
 <div id="ssoinfo" hidden>
 <div><b id="chname"></b> <span id="chmeta" class="hint"></span></div>
 <div class="wrap" style="margin-top:8px"><table><thead><tr><th>Hub</th><th>Sales tax</th><th>Broker fee</th></tr></thead><tbody id="chfees"></tbody></table></div>
-<button id="logout" type="button" style="margin-top:10px">Log out</button>
+<button id="refresh" type="button" style="margin-top:10px">Refresh wallet and skills</button> <button id="logout" type="button" style="margin-top:10px">Log out</button>
 </div>
 <div id="ssomsg" class="hint"></div>
 <div class="hint">Read-only. Fills in your Accounting and Broker Relations levels, your standings and your wallet balance with each hub’s station owner and faction, then works out your sales tax and broker fee at each hub. Your login token is used once and never saved, and your wallet balance isn’t stored either. Security status is shown for reference only and doesn’t change market fees.</div>
@@ -120,8 +121,8 @@ td.n{cursor:copy}
 <button id="lk" type="button">Check all hubs</button>
 </div>
 <div id="lks" class="hint"></div>
-<div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
-<div class="hint">Shows the cheapest sell order and the highest buy order at each major hub’s main station, plus the 7-day average sale price. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
+<div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell (units)</th><th>Highest sell (units)</th><th>Highest buy (units)</th><th>Lowest buy (units)</th><th>7-day avg price</th><th>Sell vs Jita</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
+<div class="hint">Shows, for each major hub’s main station, the lowest and highest sell orders, the highest and lowest buy orders (with units in brackets), and the 7-day average sale price. Jita is listed first, and “Sell vs Jita” shows how much higher or lower each hub’s cheapest sell price is. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
 </div>
 <div class="panel">
 <h2>Support the tool</h2>
@@ -149,7 +150,7 @@ var HUBS={
 var $=function(i){return document.getElementById(i)};
 var ri=0,rootOK=false,cache={},results=[],shownList=[],tcache={};
 var LB=["Item","Buy at","List at","Break-even","Profit/unit","Margin","Sold/day","Units","Total profit","ISK per m³","Notes"];
-var LK=["Hub","Lowest sell","Units","Highest buy","Units","7-day avg price","Notes"];
+var LK=["Hub","Lowest sell (units)","Highest sell (units)","Highest buy (units)","Lowest buy (units)","7-day avg price","Sell vs Jita","Notes"];
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
 function fmt(n){return n.toLocaleString(undefined,{maximumFractionDigits:2})}
@@ -388,7 +389,7 @@ async function lookup(){
     var keys=Object.keys(HUBS),rows=[];
     s.textContent="Checking "+it.name+" in all hubs…";
     await pool(keys,5,async function(k){
-      var h=HUBS[k],row={n:h.n,sp:0,sq:0,bp:0,bq:0,avg:0};
+      var h=HUBS[k],row={n:h.n,sp:0,sq:0,sh:0,shq:0,bp:0,bq:0,bl:0,blq:0,avg:0};
       try{
         for(var pg=1;pg<=20;pg++){
           var o=await esi("/markets/"+h.r+"/orders",{order_type:"all",type_id:it.id,page:pg});
@@ -396,8 +397,10 @@ async function lookup(){
             if(x.location_id!==h.s)return;
             if(x.is_buy_order){
               if(x.price>row.bp){row.bp=x.price;row.bq=x.volume_remain}else if(x.price===row.bp)row.bq+=x.volume_remain;
+              if(!row.bl||x.price<row.bl){row.bl=x.price;row.blq=x.volume_remain}else if(x.price===row.bl)row.blq+=x.volume_remain;
             }else{
               if(!row.sp||x.price<row.sp){row.sp=x.price;row.sq=x.volume_remain}else if(x.price===row.sp)row.sq+=x.volume_remain;
+              if(x.price>row.sh){row.sh=x.price;row.shq=x.volume_remain}else if(x.price===row.sh)row.shq+=x.volume_remain;
             }
           });
           if(!o.pages||pg>=o.pages)break;
@@ -417,8 +420,11 @@ async function lookup(){
       if(w.bp&&(!best||w.bp>best.bp))best=w;
       var tr=document.createElement("tr");
       var flag=w.avg>0&&w.sp>w.avg*3?"Sell price looks inflated":"";
-      [w.n,w.sp?fmt(w.sp):"-",w.sp?fmt(w.sq):"-",w.bp?fmt(w.bp):"-",w.bp?fmt(w.bq):"-",w.avg?fmt(w.avg):"-",flag].forEach(function(v,i){
-        var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LK[i]);if(i===6)td.className="warn";tr.appendChild(td);
+      var pc=function(pr,q){return pr?fmt(pr)+" ("+fmt(q)+")":"-"};
+      var jt=rows[0],vj=(w!==jt&&jt&&jt.sp&&w.sp)?((w.sp/jt.sp-1)*100).toFixed(1)+"%":"-";
+      if(w===jt)tr.className="jita";
+      [w.n,pc(w.sp,w.sq),pc(w.sh,w.shq),pc(w.bp,w.bq),pc(w.bl,w.blq),w.avg?fmt(w.avg):"-",vj,flag].forEach(function(v,i){
+        var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LK[i]);if(i===7)td.className="warn";tr.appendChild(td);
       });
       tb.appendChild(tr);
     });
@@ -520,6 +526,7 @@ function showChar(){
   });
   $("acc").value=me.acc;$("br").value=me.br;
   if(walBal!==null)$("wal").value=walBal;
+  else smsg("Your wallet isn’t saved between visits. Click “Refresh wallet and skills” to fill it in again.");
   applyHub();
 }
 function applyHub(){
@@ -541,6 +548,7 @@ function initChar(){
 }
 $("login").addEventListener("click",login);
 $("logout").addEventListener("click",logout);
+$("refresh").addEventListener("click",login);
 ["src","dst","mode"].forEach(function(i){$(i).addEventListener("change",applyHub)});
 $("don").addEventListener("click",function(){
   var n="Arris Orti",m=$("donm");
