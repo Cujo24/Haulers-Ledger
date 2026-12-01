@@ -9,7 +9,7 @@
 @media (prefers-color-scheme:dark){:root{--bg:#0a1018;--panel:#111b27;--ink:#e7e2d6;--mute:#8c98a8;--line:#24313f;--acc:#f0a63a;--good:#5fd68f;--bad:#f1766d}}
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "Segoe UI",system-ui,sans-serif;padding:18px}
-main{max-width:1040px;margin:0 auto}
+main{max-width:1200px;margin:0 auto}
 h1{font:600 26px/1.2 Georgia,"Times New Roman",serif;margin:4px 0 2px}
 .sub{color:var(--mute);margin:0 0 16px;max-width:62ch}
 .panel{background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:14px;margin-bottom:14px}
@@ -22,9 +22,18 @@ button{background:var(--acc);color:#12100b;border:0;border-radius:6px;padding:10
 button:disabled{opacity:.5;cursor:wait}
 #st{margin-left:12px;color:var(--mute)}
 .hint{font-size:12px;color:var(--mute);margin-top:8px}
-.wrap{overflow-x:auto}
-table{border-collapse:collapse;width:100%;min-width:860px;font-variant-numeric:tabular-nums}
-th,td{padding:8px 10px;text-align:right;border-bottom:1px solid var(--line);white-space:nowrap}
+table{border-collapse:collapse;width:100%;font-size:13px;font-variant-numeric:tabular-nums}
+th,td{padding:7px 6px;text-align:right;border-bottom:1px solid var(--line);vertical-align:top}
+@media (max-width:760px){
+table,thead,tbody,tr,td{display:block}
+thead{display:none}
+tr{border:1px solid var(--line);border-radius:8px;margin-bottom:10px;padding:6px 10px}
+td{display:flex;justify-content:space-between;gap:12px;border:0;padding:3px 0}
+td::before{content:attr(data-label);color:var(--mute);text-align:left}
+td:first-child{font-weight:600}
+td:first-child::before{content:none}
+td:empty{display:none}
+}
 th:first-child,td:first-child{text-align:left}
 th{font-size:12px;color:var(--mute);font-weight:600}
 td.n{cursor:copy}
@@ -82,7 +91,7 @@ td.n{cursor:copy}
 <button id="lk" type="button">Check all hubs</button>
 </div>
 <div id="lks" class="hint"></div>
-<div class="wrap" style="margin-top:10px"><table id="lkt" hidden style="min-width:640px"><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
+<div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
 <div class="hint">Shows the cheapest sell order and the highest buy order at each major hub’s main station, plus the 7-day average sale price. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
 </div>
 </main>
@@ -99,7 +108,9 @@ var HUBS={
  hek:{n:"Hek VIII-12",r:10000042,s:60005686}
 };
 var $=function(i){return document.getElementById(i)};
-var ri=0,rootOK=false,cache={},results=[],shownList=[];
+var ri=0,rootOK=false,cache={},results=[],shownList=[],tcache={};
+var LB=["Item","Buy at","List at","Profit/unit","Margin","Sold/day","Units","Total profit","ISK per m³","Notes"];
+var LK=["Hub","Lowest sell","Units","Highest buy","Units","7-day avg price","Notes"];
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
 function fmt(n){return n.toLocaleString(undefined,{maximumFractionDigits:2})}
@@ -216,51 +227,62 @@ async function scan(){
       if(profit<mp||margin<mm||margin>xm)return;
       c.push({id:id,buy:s.p,cost:s.p,avail:s.q,depth:d.t,list:list,profit:profit,margin:margin});
     });
-    var byM=c.slice().sort(function(a,b){return b.margin-a.margin}).slice(0,30);
-    var byP=c.slice().sort(function(a,b){return b.profit-a.profit}).slice(0,30);
-    var set=new Set(byM.concat(byP)),pl=Array.from(set);
-    if(!pl.length){results=[];render();st.textContent="No trades match your filters.";btn.disabled=false;return}
-    st.textContent="Checking sales history for "+pl.length+" items…";
-    var names={};
-    try{
-      var nr=await esi("/universe/names",{},pl.map(function(x){return x.id}));
-      nr.data.forEach(function(x){names[x.id]=x.name});
-    }catch(e){}
-    var n=0;
-    await pool(pl,4,async function(x){
-      try{
-        x.m3=0;
-        if(!station){
-          var t=await esi("/universe/types/"+x.id,{});
-          x.m3=t.data.packaged_volume||t.data.volume||0;
-        }
-        var h=await esi("/markets/"+dst.r+"/history",{type_id:x.id});
-        var last=h.data.slice(-7);
-        x.vol=last.length?last.reduce(function(a,b){return a+b.volume},0)/last.length:0;
-        var avgs=h.data.slice(-30).map(function(d){return d.average}).sort(function(a,b){return a-b});
-        var mid=Math.floor(avgs.length/2);
-        x.avg=avgs.length?(avgs.length%2?avgs[mid]:(avgs[mid-1]+avgs[mid])/2):0;
-      }catch(e){x.vol=0;x.m3=x.m3||0;x.avg=0}
-      n++;st.textContent="Checking sales history "+n+"/"+pl.length;
-    });
+    var byM=c.slice().sort(function(a,b){return b.margin-a.margin});
+    var byP=c.slice().sort(function(a,b){return b.profit-a.profit});
+    var order=[],seen=new Set();
+    for(var i=0;i<Math.max(byM.length,byP.length);i++){
+      [byM[i],byP[i]].forEach(function(x){if(x&&!seen.has(x)){seen.add(x);order.push(x)}});
+    }
+    if(!order.length){results=[];render();st.textContent="No trades match your filters.";btn.disabled=false;return}
     results=[];
-    pl.forEach(function(x){
-      if(!x.vol||x.vol<mv)return;
-      if(x.avg>0&&x.list>x.avg*1.1){
-        x.list=x.avg*1.1;x.capped=true;
-        x.profit=x.list*(1-tax-brk)-x.cost-(station?rp*brk*x.list:0);
-        x.margin=x.profit/x.cost*100;
-        if(x.profit<mp||x.margin<mm)return;
-      }
-      var u=Math.floor(x.vol*days);
-      if(!station&&cargo>0&&x.m3>0)u=Math.min(u,Math.floor(cargo/x.m3));
-      if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
-      u=Math.min(u,x.avail);
-      if(u<1)return;
-      results.push({name:names[x.id]||("Type "+x.id),buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
-    });
+    var pos=0,MAXCHK=160,TARGET=20;
+    while(pos<order.length&&pos<MAXCHK&&(results.length<TARGET||pos<40)){
+      var batch=order.slice(pos,pos+20);pos+=batch.length;
+      await pool(batch,4,async function(x){
+        try{
+          x.m3=0;
+          if(!station){
+            if(tcache[x.id]===undefined){
+              var t=await esi("/universe/types/"+x.id,{});
+              tcache[x.id]=t.data.packaged_volume||t.data.volume||0;
+            }
+            x.m3=tcache[x.id];
+          }
+          var h=await esi("/markets/"+dst.r+"/history",{type_id:x.id});
+          var last=h.data.slice(-7);
+          x.vol=last.length?last.reduce(function(a,b){return a+b.volume},0)/last.length:0;
+          var avgs=h.data.slice(-30).map(function(d){return d.average}).sort(function(a,b){return a-b});
+          var mid=Math.floor(avgs.length/2);
+          x.avg=avgs.length?(avgs.length%2?avgs[mid]:(avgs[mid-1]+avgs[mid])/2):0;
+        }catch(e){x.vol=0;x.avg=0}
+      });
+      batch.forEach(function(x){
+        if(!x.vol||x.vol<mv)return;
+        if(x.avg>0&&x.list>x.avg*1.1){
+          x.list=x.avg*1.1;x.capped=true;
+          x.profit=x.list*(1-tax-brk)-x.cost-(station?rp*brk*x.list:0);
+          x.margin=x.profit/x.cost*100;
+          if(x.profit<mp||x.margin<mm)return;
+        }
+        var u=Math.floor(x.vol*days);
+        if(!station&&cargo>0&&x.m3>0)u=Math.min(u,Math.floor(cargo/x.m3));
+        if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
+        u=Math.min(u,x.avail);
+        if(u<1)return;
+        results.push({id:x.id,buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
+      });
+      st.textContent="Checked "+pos+" of "+Math.min(order.length,MAXCHK)+" items, "+results.length+" good trades found…";
+    }
+    var names={};
+    if(results.length){
+      try{
+        var nr=await esi("/universe/names",{},results.map(function(x){return x.id}));
+        nr.data.forEach(function(x){names[x.id]=x.name});
+      }catch(e){}
+    }
+    results.forEach(function(r){r.name=names[r.id]||("Type "+r.id)});
     render();
-    st.textContent="Done.";
+    st.textContent=results.length<TARGET?"Done. Only "+results.length+" trades passed your filters. Try lowering Min margin or Min sold per day.":"Done.";
   }catch(e){
     st.className="err";st.textContent=e.message+". Check your connection or try again shortly.";
   }
@@ -277,7 +299,7 @@ function render(){
     var tr=document.createElement("tr");
     var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",[r.spike?"Capped to 30d median":"",r.thin?"Thin supply":""].filter(Boolean).join(", ")];
     cells.forEach(function(v,i){
-      var td=document.createElement("td");td.textContent=v;
+      var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LB[i]);
       if(i===0){td.className="n";td.title="Copy name";td.addEventListener("click",function(){$("q").value=r.name;if(navigator.clipboard)navigator.clipboard.writeText(r.name)})}
       if(i===3||i===7)td.className="good";
       if(i===9)td.className="warn";
@@ -354,7 +376,7 @@ async function lookup(){
       var tr=document.createElement("tr");
       var flag=w.avg>0&&w.sp>w.avg*3?"Sell price looks inflated":"";
       [w.n,w.sp?fmt(w.sp):"-",w.sp?fmt(w.sq):"-",w.bp?fmt(w.bp):"-",w.bp?fmt(w.bq):"-",w.avg?fmt(w.avg):"-",flag].forEach(function(v,i){
-        var td=document.createElement("td");td.textContent=v;if(i===6)td.className="warn";tr.appendChild(td);
+        var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LK[i]);if(i===6)td.className="warn";tr.appendChild(td);
       });
       tb.appendChild(tr);
     });
