@@ -81,8 +81,19 @@ td.n{cursor:copy}
 <div style="display:flex;gap:10px;align-items:end"><div><label>Show</label><select id="lim"><option value="20">Top 20</option><option value="all">All</option></select></div><button id="copy" type="button">Copy list</button></div>
 <div><label>Sort by</label><select id="sort"><option value="total">Total profit</option><option value="perm3">Profit per m³</option><option value="margin">Margin %</option><option value="unit">Profit per unit</option><option value="vol">Daily volume</option></select></div>
 </div>
-<div class="wrap"><table><thead><tr><th>Item (click to copy)</th><th>Buy at</th><th>List at</th><th>Profit/unit</th><th>Margin</th><th>Sold/day</th><th>Units</th><th>Total profit</th><th>ISK per m³</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="hint">Buy price is the cheapest sell order at the source station. Units are capped by cargo, wallet, stock at that price, and what the destination sells in your chosen days. Sold/day is the 7-day average. List prices are capped at 110% of the 30-day median sale price, so buyout or scam listings can’t inflate the profit. “Thin supply” means fewer units are listed at the destination than sell in a typical day, so the price may be easy to manipulate. Hauling costs and risk are not included. In station trading you place a buy order just above the top bid, then list just below the lowest ask, paying broker fee on both orders. Relist fees for repricing aren’t included, and a buy order can take time to fill.</div>
+<div class="wrap"><table><thead><tr><th>Item (click to copy)</th><th>Buy at</th><th>List at</th><th>Break-even</th><th>Profit/unit</th><th>Margin</th><th>Sold/day</th><th>Units</th><th>Total profit</th><th>ISK per m³</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
+<div class="hint">Buy price is the cheapest sell order at the source station. Units are capped by cargo, wallet, stock at that price, and what the destination sells in your chosen days. Sold/day is the 7-day average. Break-even is the lowest price you can list at without losing ISK after tax and fees. List prices are capped at 110% of the 30-day median sale price, so buyout or scam listings can’t inflate the profit. “Thin supply” means fewer units are listed at the destination than sell in a typical day, so the price may be easy to manipulate. Hauling costs and risk are not included. In station trading you place a buy order just above the top bid, then list just below the lowest ask, paying broker fee on both orders. Relist fees for repricing aren’t included, and a buy order can take time to fill.</div>
+</div>
+<div class="panel">
+<h2>Break-even price</h2>
+<div class="grid">
+<div><label>Buy price (ISK)</label><input id="bp" type="number" step="0.01"></div>
+<div><label>You buy by</label><select id="bv"><option value="0">Buying from sell orders</option><option value="1">Placing a buy order</option></select></div>
+<div><label>Times you reprice</label><input id="rpc" type="number" min="0" value="0"></div>
+<div><label>Target margin %</label><input id="tg" type="number" value="10"></div>
+</div>
+<div id="bres" style="margin-top:10px">Enter a buy price to see the lowest price you can sell at without losing ISK.</div>
+<div class="hint">Uses the sales tax and broker fee from “Your fees” above. List below the break-even price and you lose money after taxes and fees.</div>
 </div>
 <div class="panel">
 <h2>Price check across all hubs</h2>
@@ -109,7 +120,7 @@ var HUBS={
 };
 var $=function(i){return document.getElementById(i)};
 var ri=0,rootOK=false,cache={},results=[],shownList=[],tcache={};
-var LB=["Item","Buy at","List at","Profit/unit","Margin","Sold/day","Units","Total profit","ISK per m³","Notes"];
+var LB=["Item","Buy at","List at","Break-even","Profit/unit","Margin","Sold/day","Units","Total profit","ISK per m³","Notes"];
 var LK=["Hub","Lowest sell","Units","Highest buy","Units","7-day avg price","Notes"];
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
@@ -269,7 +280,7 @@ async function scan(){
         if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
         u=Math.min(u,x.avail);
         if(u<1)return;
-        results.push({id:x.id,buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
+        results.push({id:x.id,buy:x.buy,list:x.list,be:(function(){var d=1-tax-brk-(station?rp*brk:0);return d>0?Math.ceil(x.cost/d*100)/100:0})(),unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
       });
       st.textContent="Checked "+pos+" of "+Math.min(order.length,MAXCHK)+" items, "+results.length+" good trades found…";
     }
@@ -297,12 +308,12 @@ function render(){
   shownList=shown;
   shown.forEach(function(r,ix){
     var tr=document.createElement("tr");
-    var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",[r.spike?"Capped to 30d median":"",r.thin?"Thin supply":""].filter(Boolean).join(", ")];
+    var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.be),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",[r.spike?"Capped to 30d median":"",r.thin?"Thin supply":""].filter(Boolean).join(", ")];
     cells.forEach(function(v,i){
       var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LB[i]);
       if(i===0){td.className="n";td.title="Copy name";td.addEventListener("click",function(){$("q").value=r.name;if(navigator.clipboard)navigator.clipboard.writeText(r.name)})}
-      if(i===3||i===7)td.className="good";
-      if(i===9)td.className="warn";
+      if(i===4||i===8)td.className="good";
+      if(i===10)td.className="warn";
       tr.appendChild(td);
     });
     tb.appendChild(tr);
@@ -330,7 +341,7 @@ $("mode").addEventListener("change",function(){
 $("lim").addEventListener("change",render);
 $("copy").addEventListener("click",function(){
   var t=shownList.map(function(r,i){
-    return (i+1)+". "+r.name+" - buy "+fmt(r.units)+" @ "+fmt(r.buy)+", list @ "+fmt(r.list)+" (profit "+fmt(Math.round(r.total))+" ISK)";
+    return (i+1)+". "+r.name+" - buy "+fmt(r.units)+" @ "+fmt(r.buy)+", list @ "+fmt(r.list)+" (min "+fmt(r.be)+", profit "+fmt(Math.round(r.total))+" ISK)";
   }).join("\n");
   if(navigator.clipboard)navigator.clipboard.writeText(t);
   var b=$("copy");b.textContent="Copied";setTimeout(function(){b.textContent="Copy list"},1500);
@@ -387,6 +398,16 @@ async function lookup(){
   }
   b.disabled=false;
 }
+function calc(){
+  var buy=num($("bp").value),out=$("bres");
+  if(buy<=0){out.textContent="Enter a buy price to see the lowest price you can sell at without losing ISK.";return}
+  var tax=num($("tax").value)/100,brk=num($("brk").value)/100,rpc=num($("rpc").value),tgp=num($("tg").value);
+  var cost=buy*(1+($("bv").value==="1"?brk:0)),den=1-tax-brk-rpc*brk;
+  if(den<=0){out.textContent="Fees are too high to ever break even.";return}
+  var be=Math.ceil(cost/den*100)/100,tp=Math.ceil(cost*(1+tgp/100)/den*100)/100;
+  out.textContent="Break-even sell price: "+fmt(be)+" ISK. Never list below this. For a "+tgp+"% margin, list at "+fmt(tp)+" ISK. Taxes and fees at break-even cost "+fmt(Math.round((be-buy)*100)/100)+" ISK per unit.";
+}
+["bp","bv","rpc","tg","acc","br","fac","corp","tax","brk"].forEach(function(i){$(i).addEventListener("input",calc)});
 $("lk").addEventListener("click",lookup);
 $("q").addEventListener("keydown",function(e){if(e.key==="Enter")lookup()});
 $("go").addEventListener("click",scan);
