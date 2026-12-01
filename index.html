@@ -277,7 +277,7 @@ async function scan(){
     }
     if(!order.length){results=[];render();st.textContent="No trades match your filters.";btn.disabled=false;return}
     results=[];
-    var pos=0,MAXCHK=160,TARGET=20;
+    var pos=0,MAXCHK=160,TARGET=20,drop={vol:0,cap:0,units:0};
     while(pos<order.length&&pos<MAXCHK&&(results.length<TARGET||pos<40)){
       var batch=order.slice(pos,pos+20);pos+=batch.length;
       await pool(batch,4,async function(x){
@@ -299,18 +299,18 @@ async function scan(){
         }catch(e){x.vol=0;x.avg=0}
       });
       batch.forEach(function(x){
-        if(!x.vol||x.vol<mv)return;
+        if(!x.vol||x.vol<mv){drop.vol++;return}
         if(x.avg>0&&x.list>x.avg*1.1){
           x.list=x.avg*1.1;x.capped=true;
           x.profit=x.list*(1-tax-brk)-x.cost-(station?rp*brk*x.list:0);
           x.margin=x.profit/x.cost*100;
-          if(x.profit<mp||x.margin<mm)return;
+          if(x.profit<mp||x.margin<mm){drop.cap++;return}
         }
         var u=Math.floor(x.vol*days);
         if(!station&&cargo>0&&x.m3>0)u=Math.min(u,Math.floor(cargo/x.m3));
         if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
         u=Math.min(u,x.avail);
-        if(u<1)return;
+        if(u<1){drop.units++;return}
         results.push({id:x.id,buy:x.buy,list:x.list,be:(function(){var d=1-tax-brk-(station?rp*brk:0);return d>0?Math.ceil(x.cost/d*100)/100:0})(),unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
       });
       st.textContent="Checked "+pos+" of "+Math.min(order.length,MAXCHK)+" items, "+results.length+" good trades found…";
@@ -324,7 +324,7 @@ async function scan(){
     }
     results.forEach(function(r){r.name=names[r.id]||("Type "+r.id)});
     render();
-    st.textContent=results.length<TARGET?"Done. Only "+results.length+" trades passed your filters. Try lowering Min margin or Min sold per day.":"Done.";
+    st.textContent=results.length<TARGET?"Done. "+results.length+" trades passed. Of "+Math.min(order.length,MAXCHK)+" items checked ("+c.length+" looked profitable on price alone): "+drop.vol+" sold too slowly (Min sold per day), "+drop.cap+" lost their profit once the price was capped to the 30-day median, "+drop.units+" had no units left after cargo or wallet limits. Lower Min sold per day or Min margin to see more.":"Done.";
   }catch(e){
     st.className="err";st.textContent=e.message+". Check your connection or try again shortly.";
   }
