@@ -48,6 +48,7 @@ td.n{cursor:copy}
 <div><label>Undercut by (ISK)</label><input id="und" type="number" step="0.01" value="0.01"></div>
 <div><label>Sell within (days)</label><input id="days" type="number" value="3"></div>
 <div><label>Min margin %</label><input id="mm" type="number" value="10"></div>
+<div><label>Max margin % (hides bad data)</label><input id="xm" type="number" value="300"></div>
 <div><label>Min profit per unit (ISK)</label><input id="mp" type="number" value="1000"></div>
 <div><label>Min sold per day</label><input id="mv" type="number" value="5"></div>
 <div id="rpw" hidden><label>Reprices per sell order</label><input id="rp" type="number" min="0" value="2"></div>
@@ -72,7 +73,17 @@ td.n{cursor:copy}
 <div><label>Sort by</label><select id="sort"><option value="total">Total profit</option><option value="perm3">Profit per m³</option><option value="margin">Margin %</option><option value="unit">Profit per unit</option><option value="vol">Daily volume</option></select></div>
 </div>
 <div class="wrap"><table><thead><tr><th>Item (click to copy)</th><th>Buy at</th><th>List at</th><th>Profit/unit</th><th>Margin</th><th>Sold/day</th><th>Units</th><th>Total profit</th><th>ISK per m³</th><th></th></tr></thead><tbody id="rows"></tbody></table></div>
-<div class="hint">Buy price is the cheapest sell order at the source station. Units are capped by cargo, wallet, stock at that price, and what the destination sells in your chosen days. Sold/day is the 7-day average. Hauling costs and risk are not included. In station trading you place a buy order just above the top bid, then list just below the lowest ask, paying broker fee on both orders. Relist fees for repricing aren’t included, and a buy order can take time to fill.</div>
+<div class="hint">Buy price is the cheapest sell order at the source station. Units are capped by cargo, wallet, stock at that price, and what the destination sells in your chosen days. Sold/day is the 7-day average. List prices are capped at 110% of the 30-day median sale price, so buyout or scam listings can’t inflate the profit. “Thin supply” means fewer units are listed at the destination than sell in a typical day, so the price may be easy to manipulate. Hauling costs and risk are not included. In station trading you place a buy order just above the top bid, then list just below the lowest ask, paying broker fee on both orders. Relist fees for repricing aren’t included, and a buy order can take time to fill.</div>
+</div>
+<div class="panel">
+<h2>Price check across all hubs</h2>
+<div style="display:flex;gap:10px;flex-wrap:wrap;align-items:end">
+<div style="flex:1;min-width:220px"><label>Item name (exact, as written in game)</label><input id="q" type="text" placeholder="e.g. Small C5-L Compact Shield Booster"></div>
+<button id="lk" type="button">Check all hubs</button>
+</div>
+<div id="lks" class="hint"></div>
+<div class="wrap" style="margin-top:10px"><table id="lkt" hidden style="min-width:640px"><thead><tr><th>Hub</th><th>Lowest sell</th><th>Units</th><th>Highest buy</th><th>Units</th><th>7-day avg price</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
+<div class="hint">Shows the cheapest sell order and the highest buy order at each major hub’s main station, plus the 7-day average sale price. A sell price far above the average is usually a joke or scam listing. Click an item name in the results above to fill this box.</div>
 </div>
 </main>
 <script>
@@ -128,8 +139,12 @@ async function loadRegion(region,stations,prog,both){
       }
       var m=maps[o.location_id];if(!m)continue;
       var e=m.get(o.type_id);
-      if(!e||o.price<e.p)m.set(o.type_id,{p:o.price,q:o.volume_remain});
-      else if(o.price===e.p)e.q+=o.volume_remain;
+      if(!e)m.set(o.type_id,{p:o.price,q:o.volume_remain,t:o.volume_remain});
+      else{
+        e.t+=o.volume_remain;
+        if(o.price<e.p){e.p=o.price;e.q=o.volume_remain}
+        else if(o.price===e.p)e.q+=o.volume_remain;
+      }
     }
   }
   var p="/markets/"+region+"/orders";
@@ -171,7 +186,7 @@ async function scan(){
   btn.disabled=true;st.className="";
   try{
     var tax=num($("tax").value)/100,brk=num($("brk").value)/100,und=num($("und").value);
-    var cargo=num($("cargo").value),wal=num($("wal").value),mm=num($("mm").value),mp=num($("mp").value),mv=num($("mv").value),rp=num($("rp").value),days=num($("days").value)||1;
+    var cargo=num($("cargo").value),wal=num($("wal").value),mm=num($("mm").value),mp=num($("mp").value),mv=num($("mv").value),xm=num($("xm").value)||300,rp=num($("rp").value),days=num($("days").value)||1;
     var srcMap,dstMap,buyMap;
     var prog=function(name){return function(d,t){st.textContent=name+" orders "+d+(t?"/"+t:"")}};
     if(station){
@@ -192,14 +207,14 @@ async function scan(){
         var bp=b.p+und,list=Math.max(s.p-und,0.01);
         if(bp>=list)return;
         var cost=bp*(1+brk),profit=list*(1-tax-brk)-cost-rp*brk*list,margin=profit/cost*100;
-        if(profit<mp||margin<mm)return;
-        c.push({id:id,buy:bp,cost:cost,avail:Infinity,list:list,profit:profit,margin:margin});
+        if(profit<mp||margin<mm||margin>xm)return;
+        c.push({id:id,buy:bp,cost:cost,avail:Infinity,depth:s.t,list:list,profit:profit,margin:margin});
       });
     }else srcMap.forEach(function(s,id){
       var d=dstMap.get(id);if(!d)return;
       var list=Math.max(d.p-und,0.01),profit=list*(1-tax-brk)-s.p,margin=profit/s.p*100;
-      if(profit<mp||margin<mm)return;
-      c.push({id:id,buy:s.p,cost:s.p,avail:s.q,list:list,profit:profit,margin:margin});
+      if(profit<mp||margin<mm||margin>xm)return;
+      c.push({id:id,buy:s.p,cost:s.p,avail:s.q,depth:d.t,list:list,profit:profit,margin:margin});
     });
     var byM=c.slice().sort(function(a,b){return b.margin-a.margin}).slice(0,30);
     var byP=c.slice().sort(function(a,b){return b.profit-a.profit}).slice(0,30);
@@ -222,19 +237,27 @@ async function scan(){
         var h=await esi("/markets/"+dst.r+"/history",{type_id:x.id});
         var last=h.data.slice(-7);
         x.vol=last.length?last.reduce(function(a,b){return a+b.volume},0)/last.length:0;
-        x.avg=last.length?last.reduce(function(a,b){return a+b.average},0)/last.length:0;
+        var avgs=h.data.slice(-30).map(function(d){return d.average}).sort(function(a,b){return a-b});
+        var mid=Math.floor(avgs.length/2);
+        x.avg=avgs.length?(avgs.length%2?avgs[mid]:(avgs[mid-1]+avgs[mid])/2):0;
       }catch(e){x.vol=0;x.m3=x.m3||0;x.avg=0}
       n++;st.textContent="Checking sales history "+n+"/"+pl.length;
     });
     results=[];
     pl.forEach(function(x){
       if(!x.vol||x.vol<mv)return;
+      if(x.avg>0&&x.list>x.avg*1.1){
+        x.list=x.avg*1.1;x.capped=true;
+        x.profit=x.list*(1-tax-brk)-x.cost-(station?rp*brk*x.list:0);
+        x.margin=x.profit/x.cost*100;
+        if(x.profit<mp||x.margin<mm)return;
+      }
       var u=Math.floor(x.vol*days);
       if(!station&&cargo>0&&x.m3>0)u=Math.min(u,Math.floor(cargo/x.m3));
       if(wal>0)u=Math.min(u,Math.floor(wal/x.cost));
       u=Math.min(u,x.avail);
       if(u<1)return;
-      results.push({name:names[x.id]||("Type "+x.id),buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:x.avg>0&&x.list>x.avg*1.3});
+      results.push({name:names[x.id]||("Type "+x.id),buy:x.buy,list:x.list,unit:x.profit,margin:x.margin,vol:x.vol,units:u,total:x.profit*u,perm3:x.m3>0?x.profit/x.m3:0,spike:!!x.capped,thin:x.depth<x.vol});
     });
     render();
     st.textContent="Done.";
@@ -252,10 +275,10 @@ function render(){
   shownList=shown;
   shown.forEach(function(r,ix){
     var tr=document.createElement("tr");
-    var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",r.spike?"Price spike?":""];
+    var cells=[(ix+1)+". "+r.name,fmt(r.buy),fmt(r.list),fmt(r.unit),r.margin.toFixed(1)+"%",fmt(Math.round(r.vol)),fmt(r.units),fmt(r.total),r.perm3?fmt(r.perm3):"-",[r.spike?"Capped to 30d median":"",r.thin?"Thin supply":""].filter(Boolean).join(", ")];
     cells.forEach(function(v,i){
       var td=document.createElement("td");td.textContent=v;
-      if(i===0){td.className="n";td.title="Copy name";td.addEventListener("click",function(){if(navigator.clipboard)navigator.clipboard.writeText(r.name)})}
+      if(i===0){td.className="n";td.title="Copy name";td.addEventListener("click",function(){$("q").value=r.name;if(navigator.clipboard)navigator.clipboard.writeText(r.name)})}
       if(i===3||i===7)td.className="good";
       if(i===9)td.className="warn";
       tr.appendChild(td);
@@ -290,6 +313,60 @@ $("copy").addEventListener("click",function(){
   if(navigator.clipboard)navigator.clipboard.writeText(t);
   var b=$("copy");b.textContent="Copied";setTimeout(function(){b.textContent="Copy list"},1500);
 });
+async function lookup(){
+  var q=$("q").value.trim(),s=$("lks"),b=$("lk");
+  if(!q){s.textContent="Type an item name first.";return}
+  b.disabled=true;s.className="hint";s.textContent="Finding item…";$("lkt").hidden=true;
+  try{
+    var r=await esi("/universe/ids",{},[q]);
+    var it=r.data.inventory_types&&r.data.inventory_types[0];
+    if(!it){s.textContent="Item not found. Use the exact in-game name.";b.disabled=false;return}
+    var keys=Object.keys(HUBS),rows=[];
+    s.textContent="Checking "+it.name+" in all hubs…";
+    await pool(keys,5,async function(k){
+      var h=HUBS[k],row={n:h.n,sp:0,sq:0,bp:0,bq:0,avg:0};
+      try{
+        for(var pg=1;pg<=20;pg++){
+          var o=await esi("/markets/"+h.r+"/orders",{order_type:"all",type_id:it.id,page:pg});
+          o.data.forEach(function(x){
+            if(x.location_id!==h.s)return;
+            if(x.is_buy_order){
+              if(x.price>row.bp){row.bp=x.price;row.bq=x.volume_remain}else if(x.price===row.bp)row.bq+=x.volume_remain;
+            }else{
+              if(!row.sp||x.price<row.sp){row.sp=x.price;row.sq=x.volume_remain}else if(x.price===row.sp)row.sq+=x.volume_remain;
+            }
+          });
+          if(!o.pages||pg>=o.pages)break;
+        }
+      }catch(e){}
+      try{
+        var hi=await esi("/markets/"+h.r+"/history",{type_id:it.id});
+        var l=hi.data.slice(-7);
+        row.avg=l.length?l.reduce(function(a,c){return a+c.average},0)/l.length:0;
+      }catch(e){}
+      rows[keys.indexOf(k)]=row;
+    });
+    var tb=$("lkb");tb.innerHTML="";
+    var cheap=null,best=null;
+    rows.forEach(function(w){
+      if(w.sp&&(!cheap||w.sp<cheap.sp))cheap=w;
+      if(w.bp&&(!best||w.bp>best.bp))best=w;
+      var tr=document.createElement("tr");
+      var flag=w.avg>0&&w.sp>w.avg*3?"Sell price looks inflated":"";
+      [w.n,w.sp?fmt(w.sp):"-",w.sp?fmt(w.sq):"-",w.bp?fmt(w.bp):"-",w.bp?fmt(w.bq):"-",w.avg?fmt(w.avg):"-",flag].forEach(function(v,i){
+        var td=document.createElement("td");td.textContent=v;if(i===6)td.className="warn";tr.appendChild(td);
+      });
+      tb.appendChild(tr);
+    });
+    $("lkt").hidden=false;
+    s.textContent=it.name+(cheap?". Cheapest sell: "+cheap.n+" ("+fmt(cheap.sp)+")":"")+(best?". Highest buy order: "+best.n+" ("+fmt(best.bp)+")":"")+".";
+  }catch(e){
+    s.className="hint err";s.textContent=e.message+". Try again shortly.";
+  }
+  b.disabled=false;
+}
+$("lk").addEventListener("click",lookup);
+$("q").addEventListener("keydown",function(e){if(e.key==="Enter")lookup()});
 $("go").addEventListener("click",scan);
 sync();
 })();
