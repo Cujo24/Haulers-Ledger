@@ -64,14 +64,14 @@ tr.best td{font-weight:600}
 <button id="lk" type="button">Check all hubs</button>
 </div>
 <div id="lks" class="hint"></div>
-<div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell (units)</th><th>Highest sell (units)</th><th>Highest buy (units)</th><th>Lowest buy (units)</th><th>7-day avg price</th><th>Sell vs Jita</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
+<div class="wrap" style="margin-top:10px"><table id="lkt" hidden><thead><tr><th>Hub</th><th>Lowest sell (units)</th><th>Highest sell (units)</th><th>Highest buy (units)</th><th>7-day avg price</th><th>Sell vs Jita</th><th></th></tr></thead><tbody id="lkb"></tbody></table></div>
 <h2 id="csth" style="margin-top:16px" hidden>Cheapest stations for this item</h2>
 <div class="wrap"><table id="cst" hidden><thead><tr><th>Station</th><th>Region</th><th>Lowest sell</th><th>Units at that price</th><th>Total units listed</th><th>vs Jita hub price</th></tr></thead><tbody id="cstb"></tbody></table></div>
 <h2 id="hbth" style="margin-top:16px" hidden>Highest buy orders (best stations to sell to)</h2>
 <div class="wrap"><table id="hbt" hidden><thead><tr><th>Station</th><th>Region</th><th>Buy price</th><th>Units wanted</th><th>vs 7-day avg</th></tr></thead><tbody id="hbb"></tbody></table></div>
 <h2 id="hsth" style="margin-top:16px" hidden>Highest sell orders (most expensive asking prices)</h2>
 <div class="wrap"><table id="hst" hidden><thead><tr><th>Station</th><th>Region</th><th>Sell price</th><th>Units for sale</th><th>vs 7-day avg</th></tr></thead><tbody id="hsb"></tbody></table></div>
-<div class="hint">Pick an item from the list as you type, or press Enter for the closest match. For each major hub’s main station it shows the lowest and highest sell orders, the highest and lowest buy orders (units in brackets), and the 7-day average sale price. Jita is listed first, and “Sell vs Jita” shows how much higher or lower each hub’s cheapest sell price is. A sell price far above the average is usually a joke or scam listing. Below that, it lists the five cheapest stations for the item across all five hub regions, not just the main hub stations, so you can see where it sells for least. Check the units column: a very low price on one or two units is often not worth a trip. Player-owned structure names aren’t public, so those show as “Player structure” with an ID. The highest buy orders show the best stations to sell to, and the highest sell orders show the most expensive asking prices. “vs 7-day avg” compares each price with that region’s recent average, so a sell order far above it is usually a scam listing. You can also click an item name in the trade results below to check it here.</div>
+<div class="hint">Pick an item from the list as you type, or press Enter for the closest match. For each major hub’s main station it shows the lowest and highest sell orders, the highest buy order (units in brackets), and the 7-day average sale price. Jita is listed first, and “Sell vs Jita” shows how much higher or lower each hub’s cheapest sell price is. A sell price far above the average is usually a joke or scam listing. Below that, it lists the five cheapest stations for the item across all five hub regions, not just the main hub stations, so you can see where it sells for least. Check the units column: a very low price on one or two units is often not worth a trip. Player-owned structure names aren’t public, so those show as “Player structure” with an ID. The highest buy orders show the best stations to sell to, and the highest sell orders show the most expensive asking prices. “vs 7-day avg” compares each price with that region’s recent average, so a sell order far above it is usually a scam listing. You can also click an item name in the trade results below to check it here.</div>
 </div>
 
 <div class="panel" id="sso">
@@ -167,7 +167,7 @@ var LB=["Item","Buy at","List at","Break-even","Profit/unit","Margin","Sold/day"
 var CL=["Station","Region","Lowest sell","Units at that price","Total units listed","vs Jita hub price"];
 var HB=["Station","Region","Buy price","Units wanted","vs 7-day avg"];
 var HS=["Station","Region","Sell price","Units for sale","vs 7-day avg"];
-var LK=["Hub","Lowest sell (units)","Highest sell (units)","Highest buy (units)","Lowest buy (units)","7-day avg price","Sell vs Jita","Notes"];
+var LK=["Hub","Lowest sell (units)","Highest sell (units)","Highest buy (units)","7-day avg price","Sell vs Jita","Notes"];
 function sleep(ms){return new Promise(function(r){setTimeout(r,ms)})}
 function num(v){var n=parseFloat(v);return isNaN(n)?0:n}
 function fmt(n){return n.toLocaleString(undefined,{maximumFractionDigits:2})}
@@ -426,7 +426,7 @@ async function lookup(pick){
     var keys=Object.keys(HUBS),rows=[],locs={};
     s.textContent="Checking "+it.name+" in all hubs…";
     await pool(keys,5,async function(k){
-      var h=HUBS[k],row={n:h.n,sp:0,sq:0,sh:0,shq:0,bp:0,bq:0,bl:0,blq:0,avg:0};
+      var h=HUBS[k],row={n:h.n,sp:0,sq:0,sh:0,shq:0,bp:0,bq:0,avg:0};
       try{
         for(var pg=1;pg<=20;pg++){
           var o=await esi("/markets/"+h.r+"/orders",{order_type:"all",type_id:it.id,page:pg});
@@ -443,7 +443,6 @@ async function lookup(pick){
             if(x.location_id!==h.s)return;
             if(x.is_buy_order){
               if(x.price>row.bp){row.bp=x.price;row.bq=x.volume_remain}else if(x.price===row.bp)row.bq+=x.volume_remain;
-              if(!row.bl||x.price<row.bl){row.bl=x.price;row.blq=x.volume_remain}else if(x.price===row.bl)row.blq+=x.volume_remain;
             }else{
               if(!row.sp||x.price<row.sp){row.sp=x.price;row.sq=x.volume_remain}else if(x.price===row.sp)row.sq+=x.volume_remain;
               if(x.price>row.sh){row.sh=x.price;row.shq=x.volume_remain}else if(x.price===row.sh)row.shq+=x.volume_remain;
@@ -482,8 +481,8 @@ async function lookup(pick){
       var pc=function(pr,q){return pr?fmt(pr)+" ("+fmt(q)+")":"-"};
       var jt=rows[0],vj=(w!==jt&&jt&&jt.sp&&w.sp)?((w.sp/jt.sp-1)*100).toFixed(1)+"%":"-";
       if(w===jt)tr.className="jita";
-      [w.n,pc(w.sp,w.sq),pc(w.sh,w.shq),pc(w.bp,w.bq),pc(w.bl,w.blq),w.avg?fmt(w.avg):"-",vj,flag].forEach(function(v,i){
-        var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LK[i]);if(i===7)td.className="warn";tr.appendChild(td);
+      [w.n,pc(w.sp,w.sq),pc(w.sh,w.shq),pc(w.bp,w.bq),w.avg?fmt(w.avg):"-",vj,flag].forEach(function(v,i){
+        var td=document.createElement("td");td.textContent=v;td.setAttribute("data-label",LK[i]);if(i===6)td.className="warn";tr.appendChild(td);
       });
       tb.appendChild(tr);
     });
